@@ -73,6 +73,11 @@ class DifyInputsProcessor(BaseChartValueProcessor[DifyAppInputs]):
     async def _get_dify_pg_values(self, input_: DifyAppInputs) -> dict[str, t.Any]:
         """Get Dify values to integrate with pgvector and postgres DB"""
 
+        for credentials in (input_.external_postgres, input_.external_pgvector):
+            if not credentials.pgbouncer_host or not credentials.pgbouncer_port:
+                err = "Dify requires pgbouncer_host and pgbouncer_port"
+                raise ValueError(err)
+
         pg_password = await self.client.secrets.get(
             input_.external_postgres.password.key
         )
