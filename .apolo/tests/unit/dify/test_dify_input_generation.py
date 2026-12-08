@@ -2,6 +2,7 @@ from unittest.mock import AsyncMock, patch
 
 import apolo_sdk
 import dirty_equals
+import pytest
 from apolo_app_types_fixtures.constants import (
     APP_ID,
     APP_SECRETS_NAME,
@@ -164,12 +165,12 @@ async def test_dify_values_generation(setup_clients):
         assert helm_params["api"]["secretKey"]
         assert helm_params["api"]["initPassword"]
 
-        # Verify Dify gets ONLY auth middleware (no strip headers)
         assert (
             helm_params["ingress"]["annotations"][
                 "traefik.ingress.kubernetes.io/router.middlewares"
             ]
-            == "platform-platform-control-plane-ingress-auth@kubernetescrd"
+            == "platform-platform-control-plane-ingress-auth@kubernetescrd,"
+            "platform-platform-control-plane-token-filter@kubernetescrd"
         )
 
         assert helm_params["externalS3"] == {
@@ -180,3 +181,28 @@ async def test_dify_values_generation(setup_clients):
             "bucketName": "test-bucket",
         }
         assert mock_fetch.call_args[1]["bucket_name"] == f"app-dify-{APP_ID}"[:40]
+
+
+async def test_dify_rejects_postgres_without_pgbouncer(setup_clients):
+    client = setup_clients
+    client.secrets.get = AsyncMock(return_value=b"super-secret-password")
+    processor = DifyInputsProcessor(client=client)
+
+    with pytest.raises(ValueError, match="pgbouncer_host"):
+        await processor.gen_extra_values(
+            input_=DifyAppInputs(
+                api=DifyAppApi(preset=Preset(name="cpu-small")),
+                worker=DifyAppWorker(preset=Preset(name="cpu-small")),
+                proxy=DifyAppProxy(preset=Preset(name="cpu-small")),
+                web=DifyAppWeb(preset=Preset(name="cpu-small")),
+                redis=DifyAppRedis(master_preset=Preset(name="cpu-small")),
+                external_postgres=DEFAULT_POSTGRES_CREDS.model_copy(
+                    update={"pgbouncer_host": None}
+                ),
+                external_pgvector=DEFAULT_POSTGRES_CREDS,
+            ),
+            app_name="dify",
+            namespace=DEFAULT_NAMESPACE,
+            app_secrets_name=APP_SECRETS_NAME,
+            app_id=APP_ID,
+        )
